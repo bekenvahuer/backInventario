@@ -13,7 +13,7 @@ app = Flask(__name__)
 CORS(app, origins=[
     "http://localhost:5173",
     "http://127.0.0.1:5173", 
-    "https://tu-frontend.onrender.com",  # Reemplaza con tu URL de frontend
+    "https://frontinventario-bpgc.onrender.com",  # Reemplaza con tu URL de frontend
     "https://*.onrender.com",
     "https://*.vercel.app"
 ])
