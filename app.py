@@ -8,13 +8,25 @@ import re
 from werkzeug.utils import secure_filename
 
 app = Flask(__name__)
-CORS(app)
+
+# Configuración CORS para producción con React/Vite
+CORS(app, origins=[
+    "http://localhost:5173",
+    "http://127.0.0.1:5173", 
+    "https://tu-frontend.onrender.com",  # Reemplaza con tu URL de frontend
+    "https://*.onrender.com",
+    "https://*.vercel.app"
+])
 
 # Configuración
 UPLOAD_FOLDER = tempfile.gettempdir()
 ALLOWED_EXTENSIONS = {'pdf'}
 app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
 app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024
+
+# Configuración para producción
+app.config['JSON_SORT_KEYS'] = False
+app.config['JSONIFY_PRETTYPRINT_REGULAR'] = False
 
 def allowed_file(filename):
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
@@ -57,13 +69,13 @@ def extract_format_omega(pdf_path):
                             row[0] and str(row[0]).strip().isdigit()):
                             
                             items.append({
-                                "Item": str(row[0]).strip(),
-                                "Referencia": str(row[1]).strip() if row[1] else "",
-                                "Descripcion": str(row[2]).strip() if row[2] else "",
-                                "Unid": str(row[3]).strip() if row[3] else "",
-                                "Cant": str(row[4]).strip() if row[4] else "",
-                                "V_Unit": str(row[5]).strip() if row[5] else "",
-                                "Valor_Total": str(row[6]).strip() if row[6] else ""
+                                "item": str(row[0]).strip(),
+                                "referencia": str(row[1]).strip() if row[1] else "",
+                                "descripcion": str(row[2]).strip() if row[2] else "",
+                                "unidad": str(row[3]).strip() if row[3] else "",
+                                "cantidad": str(row[4]).strip() if row[4] else "",
+                                "valor_unitario": str(row[5]).strip() if row[5] else "",
+                                "valor_total": str(row[6]).strip() if row[6] else ""
                             })
     except Exception as e:
         print(f"Error en formato Omega: {e}")
@@ -125,13 +137,13 @@ def extract_format_nuevo(pdf_path):
                                 valor_total = "0"
                             
                             items.append({
-                                "Item": str(len(items) + 1),
-                                "Referencia": codigo_interno,
-                                "Descripcion": descripcion_limpia,
-                                "Unid": str(row[3]).strip() if row[3] else "UN",
-                                "Cant": unidades,
-                                "V_Unit": valor_unitario,
-                                "Valor_Total": valor_total
+                                "item": str(len(items) + 1),
+                                "referencia": codigo_interno,
+                                "descripcion": descripcion_limpia,
+                                "unidad": str(row[3]).strip() if row[3] else "UN",
+                                "cantidad": unidades,
+                                "valor_unitario": valor_unitario,
+                                "valor_total": valor_total
                             })
                 
                 # Método 2: Extraer por texto si las tablas no funcionan
@@ -149,13 +161,13 @@ def extract_format_nuevo(pdf_path):
                             match = re.search(r'(\d+)\.\s*(\d+)\s+([A-Za-z\s]+)\s+(\d+)\s+([\d.,]+)\s+([\d.,]+)', line)
                             if match:
                                 items.append({
-                                    "Item": match.group(1),
-                                    "Referencia": match.group(2),
-                                    "Descripcion": match.group(3).strip(),
-                                    "Unid": "UN",
-                                    "Cant": match.group(4),
-                                    "V_Unit": match.group(5).replace(',', '.'),
-                                    "Valor_Total": match.group(6).replace(',', '.')
+                                    "item": match.group(1),
+                                    "referencia": match.group(2),
+                                    "descripcion": match.group(3).strip(),
+                                    "unidad": "UN",
+                                    "cantidad": match.group(4),
+                                    "valor_unitario": match.group(5).replace(',', '.'),
+                                    "valor_total": match.group(6).replace(',', '.')
                                 })
                                 
     except Exception as e:
@@ -206,6 +218,8 @@ def extract_table_from_pdf(pdf_path):
 def home():
     return jsonify({
         "message": "Servidor de procesamiento de facturas PDF - MultiFormato",
+        "status": "online",
+        "version": "1.0.0",
         "endpoints": {
             "upload_pdf": "POST /upload-pdf",
             "health": "GET /health"
@@ -214,10 +228,17 @@ def home():
 
 @app.route('/health')
 def health():
-    return jsonify({"status": "healthy"})
+    return jsonify({
+        "status": "healthy",
+        "service": "pdf-processor",
+        "timestamp": "2024-01-01T00:00:00Z"  # En producción usar datetime
+    })
 
-@app.route('/upload-pdf', methods=['POST'])
+@app.route('/upload-pdf', methods=['POST', 'OPTIONS'])
 def upload_pdf():
+    if request.method == 'OPTIONS':
+        return '', 200
+        
     if 'file' not in request.files:
         return jsonify({"error": "No se encontró el archivo"}), 400
     
@@ -239,16 +260,49 @@ def upload_pdf():
             except:
                 pass
             
-            return jsonify(result)
+            return jsonify({
+                "success": True,
+                "data": result,
+                "message": "PDF procesado correctamente"
+            })
             
         except Exception as e:
             try:
                 os.remove(temp_path)
             except:
                 pass
-            return jsonify({"error": f"Error procesando el archivo: {str(e)}"}), 500
+            return jsonify({
+                "success": False,
+                "error": f"Error procesando el archivo: {str(e)}"
+            }), 500
     
-    return jsonify({"error": "Tipo de archivo no permitido. Solo se aceptan PDFs"}), 400
+    return jsonify({
+        "success": False,
+        "error": "Tipo de archivo no permitido. Solo se aceptan PDFs"
+    }), 400
+
+# Manejo de errores
+@app.errorhandler(404)
+def not_found(error):
+    return jsonify({
+        "success": False,
+        "error": "Endpoint no encontrado"
+    }), 404
+
+@app.errorhandler(500)
+def internal_error(error):
+    return jsonify({
+        "success": False,
+        "error": "Error interno del servidor"
+    }), 500
+
+@app.errorhandler(413)
+def too_large(error):
+    return jsonify({
+        "success": False,
+        "error": "Archivo demasiado grande. Máximo 16MB"
+    }), 413
 
 if __name__ == '__main__':
-    app.run(debug=True, host='0.0.0.0', port=5000)
+    port = int(os.environ.get('PORT', 5000))
+    app.run(host='0.0.0.0', port=port, debug=False)
